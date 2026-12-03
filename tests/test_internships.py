@@ -26,7 +26,7 @@ def test_requested_source_inventory_has_no_palatine_and_distinguishes_portals():
     assert CACHE_SECONDS == 3600
     assert "Banque Palatine" not in SOURCE_COVERAGE
     assert "Palatine AM" not in SOURCE_COVERAGE
-    assert SOURCE_COVERAGE["CACEIS"].status == "connected"
+    assert SOURCE_COVERAGE["CACEIS"].status == "blocked"
     assert SOURCE_COVERAGE["Banque de France"].status == "connected"
     assert SOURCE_COVERAGE["Bpifrance"].status == "indirect"
     assert SOURCE_COVERAGE["Tikehau Capital"].status == "connected"

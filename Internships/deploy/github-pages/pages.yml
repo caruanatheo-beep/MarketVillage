@@ -69,7 +69,11 @@ jobs:
           key: public-career-feeds-v1-${{ github.run_id }}
           restore-keys: public-career-feeds-v1-
       - name: Install background browser
-        run: python -m playwright install --with-deps chromium
+        # The runner image already ships Chromium's libraries. apt (slow font
+        # mirrors: up to 8 minutes) only runs when a launch proves one missing.
+        run: |
+          python -m playwright install chromium
+          python -c "from playwright.sync_api import sync_playwright; p = sync_playwright().start(); p.chromium.launch().close(); p.stop()"             || python -m playwright install-deps chromium
       - name: Check filter menus in Chromium
         run: python -m pytest -q tests/test_pages_filters.py tests/test_pages_sources.py tests/test_source_catalog.py
       - name: Collect public employer offers and build static site

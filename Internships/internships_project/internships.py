@@ -164,8 +164,6 @@ CAREER_LISTINGS = {
               "www.marex.com", "/careers/career-opportunities/"),
     "Kepler Cheuvreux": ("https://keplercheuvreux.teamtailor.com/jobs",
                         "keplercheuvreux.teamtailor.com", "/jobs/"),
-    "CACEIS": ("https://jobs.caceis.com/pages/offre/listeoffre.aspx?lcid=1036",
-               "jobs.caceis.com", "/offre-de-emploi/"),
     "CFM": ("https://jobs.cfm.com/go/Internship/9276655/", "jobs.cfm.com", "/job/"),
     "La Banque Postale": ("https://www.labanquepostale.com/candidats/offres-d-emploi/nos-offres-d-emploi.ct-1645.html",
                           "www.labanquepostale.com", "/candidats/offres-d-emploi/nos-offres-d-emploi.job-"),

@@ -63,7 +63,7 @@ SOURCE_COVERAGE: dict[str, SourceCoverage] = {
     "La Banque Postale": SourceCoverage("connected", "https://www.labanquepostale.com/candidats/offres-d-emploi/nos-offres-d-emploi.html", "Official HTML listing and detail pages"),
     "Crédit Mutuel Arkéa": SourceCoverage("connected", "https://recrutement.arkea.com/accueil.aspx"),
     "ODDO BHF": SourceCoverage("connected", "https://www.oddo-bhf.com/fr/decouvrez-nos-offres-demplois/", "Official embedded Altays listing with static and JavaScript-rendered PDF discovery; currently reports an Altays loading error when no PDFs are exposed"),
-    "CACEIS": SourceCoverage("connected", "https://jobs.caceis.com/pages/offre/listeoffre.aspx?lcid=1036"),
+    "CACEIS": SourceCoverage("blocked", "https://jobs.caceis.com/pages/offre/listeoffre.aspx?lcid=1036", '2026-12-03: every scheduled collection since at least 2026-11-24 ended with an interrupted connection. Stopped from automatic collection; the official page stays linked.'),
     "Crédit Agricole Titres": SourceCoverage("connected", "https://catitres.teamtailor.com/jobs", "Public Teamtailor listing; only eligible markets early-career roles are retained"),
     "La Française": SourceCoverage("connected", "https://recrutement.creditmutuel.fr/fr/nos_offres.html?socs=39|4962|1499|1497|4963|4965|5007|5008|1496&tc=3", "Dedicated asset-management perimeter linked by the official La Française career page; Crédit Mutuel AM employer retained when identified"),
     "Banque de France": SourceCoverage("connected", "https://bdf.wd103.myworkdayjobs.com/fr-FR/recrutement-banque-de-France", "Public Workday CXS board; contract verified on each detail page"),
