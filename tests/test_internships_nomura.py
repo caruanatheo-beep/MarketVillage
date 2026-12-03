@@ -30,7 +30,7 @@ def listing(total=1, links=None):
 
 
 def detail(title=TITLE, description=TEXT, location="Paris", programme="Off-cycle internship",
-           expiry="01/12/2026", apply=True):
+           expiry="01/12/2099", apply=True):
     fields = {"Region": "EMEA", "Division": "Global Markets", "Location": location,
               "Program type": programme, "Level": "Analyst", "Job description": description}
     body = ''.join(f'<span class="hform_lbl_text">{key}</span><div>{value}</div>'
@@ -96,7 +96,7 @@ def test_live_fields_dates_language_visa_duration_and_duplicate_tiles(serve):
     calls = serve()
     job, = collect()
     assert (job.company, job.kind, job.family, job.location) == (COMPANY, "Stage", "Sales", "Paris")
-    assert (job.published, job.start_period, job.deadline) == ("", "January 2027", "2026-12-01")
+    assert (job.published, job.start_period, job.deadline) == ("", "January 2027", "2099-12-01")
     assert job.description == TEXT and jobs.is_trusted_offer_url(job.url)
     assert calls == [CONFIG[0], URL] and jobs._eligible_offer(job)
     assert len(jobs._deduplicate_opportunities([job, job])) == 1
