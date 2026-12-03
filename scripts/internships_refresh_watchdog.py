@@ -1,5 +1,10 @@
-"""Recover missed GitHub schedules using the existing Windows Git credential."""
-from datetime import datetime, timezone
+"""Recover missed GitHub schedules using the existing Windows Git credential.
+
+It also emails the owner, from this PC and independently of GitHub, when the
+public site has not been updated for 3 hours of an open collection window.
+"""
+from datetime import datetime, timedelta, timezone
+from email.message import EmailMessage
 import http.client
 import json
 import os
@@ -15,6 +20,8 @@ from scripts.internships_refresh_window import collection_window_open
 REPOSITORY = 'caruanatheo-beep/Internships-Offres'
 SNAPSHOT = 'https://caruanatheo-beep.github.io/Internships-Offres/offers.json'
 WORKFLOW = f'/repos/{REPOSITORY}/actions/workflows/pages.yml'
+STALE_ALERT = timedelta(hours=3)
+ALERT_REPEAT = timedelta(hours=6)
 
 
 def timestamp(value):
@@ -72,17 +79,81 @@ def github_request(path, token, *, payload=None):
         connection.close()
 
 
-def check(now, *, recover=False):
-    if not collection_window_open(now):
-        return {'status':'outside_collection_window'}
-    updated = ''
+def published_updated(now):
     try:
         request = Request(SNAPSHOT+'?watchdog='+str(int(now.timestamp())),
                           headers={'Cache-Control':'no-cache','User-Agent':'MarketDesk-refresh-watchdog'})
         with urlopen(request,timeout=15) as response:
-            updated = json.load(response).get('updated','')
+            return json.load(response).get('updated','')
     except (OSError,ValueError,AttributeError):
-        pass  # Still inspect GitHub before deciding whether recovery is needed.
+        return ''  # Still inspect GitHub before deciding whether recovery is needed.
+
+
+def stale_alert(now, updated, last_alert):
+    """Return 'alert', 'recovered' or None for the owner's email."""
+    published = timestamp(updated)
+    fresh = published is not None and timedelta(0) <= now-published < timedelta(hours=1)
+    if fresh:
+        return 'recovered' if last_alert else None
+    # The window must have been open for 3 hours: each morning starts from last night's snapshot.
+    if not (collection_window_open(now) and collection_window_open(now-STALE_ALERT)):
+        return None
+    if published is not None and now-published < STALE_ALERT:
+        return None
+    previous = timestamp(last_alert)
+    return None if previous and now-previous < ALERT_REPEAT else 'alert'
+
+
+def stale_message(now, updated, action, config):
+    mail = EmailMessage()
+    mail['From'] = config.sender
+    mail['To'] = config.recipient
+    published = timestamp(updated)
+    if action == 'recovered':
+        mail['Subject'] = 'Site des offres de nouveau à jour'
+        mail.set_content('Le site public des offres est de nouveau mis à jour.')
+        return mail
+    since = (f'depuis {(now-published).total_seconds()/3600:.0f} h' if published
+             else '(site injoignable ou sans date de mise à jour)')
+    mail['Subject'] = 'Alerte : site des offres non mis à jour'
+    mail.set_content(f'Le site public des offres n\'est plus mis à jour {since}, en pleine fenêtre de collecte.\n\n'
+                     'Ce PC relance la collecte automatiquement ; si ce mail arrive, la relance ne suffit pas.\n'
+                     f'Vérifier GitHub Actions : https://github.com/{REPOSITORY}/actions')
+    return mail
+
+
+def notify_owner(now, updated, *, mailer=None):
+    state = ROOT/'artifacts/internships-refresh-watchdog-alert.json'
+    try:
+        last_alert = json.loads(state.read_text(encoding='utf-8')).get('alerted_at','')
+    except (OSError,ValueError,AttributeError):
+        last_alert = ''
+    action = stale_alert(now,updated,last_alert)
+    if action is None:
+        return None
+    if mailer is None:
+        try:
+            from dotenv import load_dotenv
+            load_dotenv(ROOT/'.env')
+        except ImportError:
+            pass
+        from internships_project import email_alerts
+        config = email_alerts._configuration()
+        if config is None:
+            return 'email_not_configured'
+        mailer = (config, email_alerts._send_message)
+    config, send = mailer
+    send(config,stale_message(now,updated,action,config))
+    state.parent.mkdir(exist_ok=True)
+    state.write_text(json.dumps({'alerted_at':now.isoformat()} if action == 'alert' else {}),encoding='utf-8')
+    return f'{action}_sent'
+
+
+def check(now, *, recover=False, updated=None):
+    if not collection_window_open(now):
+        return {'status':'outside_collection_window'}
+    if updated is None:
+        updated = published_updated(now)
     status = recovery_status(now,updated,[])
     if status == 'fresh':
         return {'status':status,'published_updated':updated}
@@ -105,12 +176,21 @@ def main():
     parser.add_argument('--recover',action='store_true',help='Dispatch only if stale, open and idle')
     args = parser.parse_args()
     now = datetime.now(timezone.utc)
+    updated = published_updated(now)
     try:
-        result = check(now,recover=args.recover)
+        result = check(now,recover=args.recover,updated=updated)
         exit_code = 0
     except Exception as error:
         # HTTP/provider/credential output can contain private details.
         result = {'status':'check_failed','error_type':type(error).__name__}
+        exit_code = 1
+    try:
+        alert = notify_owner(now,updated)
+        if alert:
+            result['owner_email'] = alert
+    except Exception as error:
+        # SMTP errors can contain addresses or credentials.
+        result['owner_email'] = 'failed_'+type(error).__name__
         exit_code = 1
     result['checked_at'] = now.isoformat()
     report = ROOT/'artifacts/internships-refresh-watchdog.json'

@@ -60,6 +60,8 @@ def test_watchdog_keeps_a_bounded_history_of_recovery_checks(tmp_path,monkeypatc
     monkeypatch.setattr(watchdog,'ROOT',tmp_path)
     monkeypatch.setattr(watchdog.sys,'argv',['watchdog'])
     monkeypatch.setattr(watchdog,'check',lambda *a,**k:{'status':'fresh'})
+    monkeypatch.setattr(watchdog,'published_updated',lambda now:'')
+    monkeypatch.setattr(watchdog,'notify_owner',lambda *a,**k:None)
     directory=tmp_path/'artifacts';directory.mkdir()
     path=directory/'internships-refresh-watchdog-history.json'
     path.write_text(json.dumps([{'status':'old','number':i} for i in range(100)]))
@@ -79,3 +81,37 @@ def test_recovery_dispatch_rechecks_window_and_freshness_on_github(tmp_path,monk
     monkeypatch.setattr(window,'urlopen',lambda *a,**k:io.BytesIO(json.dumps({'updated':updated}).encode()))
     window.main(now)
     assert output.read_text().strip() == f'active={str(active).lower()}'
+
+
+# NOW is 19:30 in Paris: the collection window has been open for over 3 hours.
+@pytest.mark.parametrize('age,last,expected',[
+    (timedelta(minutes=30),'',None),
+    (timedelta(hours=2),'',None),
+    (timedelta(hours=3),'','alert'),
+    (None,'','alert'),
+    (timedelta(hours=4),(NOW-timedelta(hours=5)).isoformat(),None),
+    (timedelta(hours=8),(NOW-timedelta(hours=6)).isoformat(),'alert'),
+    (timedelta(minutes=10),(NOW-timedelta(hours=1)).isoformat(),'recovered'),
+])
+def test_owner_is_alerted_after_three_stale_hours_then_on_recovery(age,last,expected):
+    updated='' if age is None else (NOW-age).isoformat()
+    assert watchdog.stale_alert(NOW,updated,last) == expected
+
+
+def test_morning_starts_from_last_night_snapshot_without_alert():
+    morning=datetime(2026,11,16,8,30,tzinfo=timezone.utc)  # 09:30 Paris
+    assert watchdog.stale_alert(morning,(morning-timedelta(hours=10)).isoformat(),'') is None
+    assert watchdog.stale_alert(NOW.replace(hour=4),'','') is None
+
+
+def test_owner_email_is_sent_once_then_recovery_clears_state(tmp_path,monkeypatch):
+    monkeypatch.setattr(watchdog,'ROOT',tmp_path)
+    sent=[]
+    config=type('Config',(),{'sender':'from@example.invalid','recipient':'to@example.invalid'})()
+    mailer=(config,lambda cfg,message:sent.append(message['Subject']))
+    stale=(NOW-timedelta(hours=5)).isoformat()
+    assert watchdog.notify_owner(NOW,stale,mailer=mailer) == 'alert_sent'
+    assert watchdog.notify_owner(NOW+timedelta(minutes=15),stale,mailer=mailer) is None
+    assert watchdog.notify_owner(NOW+timedelta(hours=1),(NOW+timedelta(minutes=50)).isoformat(),mailer=mailer) == 'recovered_sent'
+    assert watchdog.notify_owner(NOW+timedelta(hours=1),(NOW+timedelta(minutes=50)).isoformat(),mailer=mailer) is None
+    assert sent == ['Alerte : site des offres non mis à jour','Site des offres de nouveau à jour']

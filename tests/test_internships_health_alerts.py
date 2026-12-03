@@ -54,6 +54,12 @@ def test_sources_and_fixtures_are_reported():
     assert set(found) == {"sources", "fixtures"} and "CACEIS" in found["sources"]
 
 
+def test_source_left_out_after_failed_tests_is_reported():
+    found = health.problems(collection_failed=False, age=None, failing_sources=[], fixtures_expiring=False,
+                            skipped_sources=["PIMCO"])
+    assert set(found) == {"skipped"} and "PIMCO" in found["skipped"]
+
+
 def test_alerts_repeat_only_after_their_period():
     found = {"collection": "x", "sources": "y"}
     sent = {"collection": (NOW - timedelta(hours=5)).isoformat(), "sources": (NOW - timedelta(days=1)).isoformat()}

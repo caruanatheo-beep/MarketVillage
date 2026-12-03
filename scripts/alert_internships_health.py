@@ -3,7 +3,8 @@
 Three lasting problems are reported, each at most once per repeat period:
 - the collection fails and the site has not been updated for 2 hours;
 - a source has had no successful collection for over 24 hours;
-- a gate test will fail within 30 days (a fixture date is about to expire).
+- a gate test will fail within 30 days (a fixture date is about to expire);
+- a source was left out of the collection because its own tests fail.
 A short message also says when a reported collection failure is over.
 """
 from __future__ import annotations
@@ -25,7 +26,8 @@ from internships_project import email_alerts
 REPOSITORY = "caruanatheo-beep/Internships-Offres"
 BRANCH = "notification-state"
 STALE_AFTER = timedelta(hours=2)
-REPEAT = {"collection": timedelta(hours=6), "sources": timedelta(days=1), "fixtures": timedelta(days=1)}
+REPEAT = {"collection": timedelta(hours=6), "sources": timedelta(days=1), "fixtures": timedelta(days=1),
+          "skipped": timedelta(days=1)}
 
 
 def snapshot_age(now: datetime, url: str) -> timedelta | None:
@@ -38,8 +40,12 @@ def snapshot_age(now: datetime, url: str) -> timedelta | None:
 
 
 def problems(*, collection_failed: bool, age: timedelta | None, failing_sources: list[str],
-             fixtures_expiring: bool) -> dict[str, str]:
+             fixtures_expiring: bool, skipped_sources: list[str] = ()) -> dict[str, str]:
     found = {}
+    if skipped_sources:
+        found["skipped"] = ("Collecte poursuivie sans " + ", ".join(skipped_sources)
+                            + " : les tests de ces sources échouent. Les autres sources sont publiées ; "
+                            "corriger le test ou la source.")
     if collection_failed and (age is None or age >= STALE_AFTER):
         since = f"{age.total_seconds() / 3600:.0f} h" if age else "une durée inconnue"
         found["collection"] = (f"La collecte échoue et le site n'est plus mis à jour depuis {since}. "
@@ -106,7 +112,8 @@ def main(now: datetime) -> int:
         collection_failed="failure" in results,
         age=snapshot_age(now, os.environ["PUBLIC_OFFERS_URL"]),
         failing_sources=json.loads(os.environ.get("FAILING_SOURCES") or "[]"),
-        fixtures_expiring=os.environ.get("FIXTURES_EXPIRING") == "true")
+        fixtures_expiring=os.environ.get("FIXTURES_EXPIRING") == "true",
+        skipped_sources=json.loads(os.environ.get("SKIPPED_SOURCES") or "[]"))
     state = AlertState(os.environ["GITHUB_TOKEN"])
     sent = state.read()
     send = due(found, sent, now)

@@ -60,7 +60,17 @@ def build_site(output: Path, *, collect: bool = False, force: bool = False) -> i
             jobs._remember_opportunity_snapshot(seed_date, baseline, [], baseline=True)
             if not jobs.CACHE_PATH.exists():
                 jobs._write_cache(seed_date, baseline, [])
-        offers, _, updated = jobs.refresh_opportunities(force=force, notify_email=False, fail_if_busy=True)
+        # A source whose own tests failed is left out of this collection only;
+        # the other sources keep publishing (see scripts/run_internships_gate.py).
+        skipped = set(json.loads(os.environ.get("INTERNSHIPS_SKIP_SOURCES") or "[]"))
+        all_tasks = jobs._opportunity_source_tasks
+        if skipped:
+            print("Sources skipped after failed tests: " + ", ".join(sorted(skipped)), flush=True)
+            jobs._opportunity_source_tasks = lambda: [task for task in all_tasks() if task[0] not in skipped]
+        try:
+            offers, _, updated = jobs.refresh_opportunities(force=force, notify_email=False, fail_if_busy=True)
+        finally:
+            jobs._opportunity_source_tasks = all_tasks
     else:
         offers, _, updated = jobs.load_opportunities(refresh=False)
     if not offers:
