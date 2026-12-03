@@ -19,13 +19,13 @@ BOARD = ("rbc.wd3.myworkdayjobs.com", "rbc", "RBCEARLYTALENT1")
 TITLE = "2028 Capital Markets, Global Markets Sales & Trading Summer Analyst"
 TEXT = ("Global Markets Summer Program. Institutional clients, Fixed Income and Currencies & Commodities. "
         "10 weeks internship. English required. No visa sponsorship. "
-        "Posted Date: 2026-11-02. Application Deadline: 2027-01-01. "
+        "Posted Date: 2026-11-02. Application Deadline: 2099-01-01. "
         "Applications will be accepted until 11:59 PM on the day prior to the application deadline date above.")
 
 
 def info(**changes):
     return detail(**{"title": TITLE, "location": "New York, New York, United States of America",
-        "startDate": "2026-11-10", "endDate": "2027-01-01", "jobDescription": TEXT, **changes})
+        "startDate": "2026-11-10", "endDate": "2099-01-01", "jobDescription": TEXT, **changes})
 
 
 def setup(serve, **changes):
@@ -61,7 +61,7 @@ def test_unfiltered_global_collection_uses_original_date_actual_closure_and_seas
     job, = collect()
     assert (job.company, job.kind, job.family) == (COMPANY, "Stage", "Sales")
     assert job.location == "New York, New York, United States of America"
-    assert (job.published, job.deadline, job.start_period) == ("2026-11-02", "2026-12-31", "Summer 2028")
+    assert (job.published, job.deadline, job.start_period) == ("2026-11-02", "2098-12-31", "Summer 2028")
     assert "10 weeks" in job.description and "English required" in job.description
     assert "No visa sponsorship" in job.description
     assert jobs.is_trusted_offer_url(job.url) and jobs._eligible_offer(job)
@@ -141,7 +141,7 @@ def test_unverified_detail_reports_partial_without_listing_only_offer(serve, pay
 
 
 @pytest.mark.parametrize("changes,status", [({"canApply": False}, 200), ({}, 404), ({}, 410),
-    ({"jobDescription": TEXT.replace("2027-01-01", "2020-01-01")}, 200),
+    ({"jobDescription": TEXT.replace("2099-01-01", "2020-01-01")}, 200),
     ({"title": "Senior Rates Sales Analyst"}, 200)])
 def test_closed_expired_or_changed_roles_are_removed(serve, changes, status):
     setup(serve, info=info(**changes), detail_status=status)

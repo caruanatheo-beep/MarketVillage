@@ -8,7 +8,7 @@ import os
 import re
 import shutil
 import sys
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from urllib.parse import urlparse
 
@@ -19,6 +19,24 @@ sys.path.insert(0, str(ROOT))
 from internships_project import internships as jobs
 from internships_project.public_safety import assert_public, public_job_url, validate_snapshot
 from internships_project.source_catalog import public_source_catalog, validate_source_catalog
+
+
+def record_source_failures(checks: dict, now: datetime, path: Path) -> list[str]:
+    """Remember since when each source fails; return those failing for over a day.
+
+    The file lives in the collection cache, which survives between runs.
+    """
+    try:
+        previous = json.loads(path.read_text(encoding="utf-8"))
+        previous = {name: datetime.fromisoformat(since) for name, since in previous.items()}
+    except (OSError, ValueError, TypeError, AttributeError):
+        previous = {}
+    failing = {name: previous.get(name, now) for name, check in checks.items()
+               if check.get("status") in {"error", "stale"}}
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps({name: since.isoformat() for name, since in failing.items()},
+                               sort_keys=True), encoding="utf-8")
+    return sorted(name for name, since in failing.items() if now - since >= timedelta(days=1))
 
 
 def build_site(output: Path, *, collect: bool = False, force: bool = False) -> int:
@@ -82,6 +100,13 @@ def build_site(output: Path, *, collect: bool = False, force: bool = False) -> i
                     ("status", "count", "error", "cache_status")}}, ensure_ascii=True)
                 assert_public(diagnostic.encode(), "source diagnostic")
                 print("Source diagnostic: " + diagnostic, flush=True)
+        lasting = record_source_failures(checks, datetime.now(timezone.utc),
+                                         jobs.CACHE_PATH.parent / "source_failures.json")
+        for name in lasting:
+            print(f"::warning::{name}: no successful collection for over 24 hours; stop or repair it", flush=True)
+        if os.getenv("GITHUB_OUTPUT"):
+            with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as github_output:
+                github_output.write("failing_sources=" + json.dumps(lasting, ensure_ascii=True) + "\n")
     payload = json.dumps({"updated": updated.isoformat(), "generated": datetime.now(timezone.utc).isoformat(),
                           "sources": {"checked": len(checks),
                                       "unavailable": sum(c.get("status") == "error" for c in checks.values()),
