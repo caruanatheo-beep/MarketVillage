@@ -117,10 +117,12 @@ def build_site(output: Path, *, collect: bool = False, force: bool = False) -> i
             "family": job.family, "logo": company_logo(job.company),
             "categories": [category for category in categories if jobs.matching_opportunities([job], category)],
         })
-    # Checks of connectors removed from the collection stay in the cache; they
-    # must not keep raising alerts or counting as unavailable sources.
-    active = {task[0] for task in jobs._opportunity_source_tasks()}
-    checks = {name: check for name, check in jobs.source_checks().items() if name in active}
+    checks = jobs.source_checks()
+    if collect:
+        # Checks of connectors removed from the collection stay in the cache; they
+        # must not keep raising alerts or counting as unavailable sources.
+        active = {task[0] for task in jobs._opportunity_source_tasks()}
+        checks = {name: check for name, check in checks.items() if name in active}
     partial = {name for name, check in checks.items() if check.get('status') == 'stale'
                and (check.get('cache_status') == 'partial' or
                     str(check.get('error') or '').startswith('collecte incomplète'))}
