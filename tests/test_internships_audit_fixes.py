@@ -63,7 +63,7 @@ class _Response:
             raise requests.HTTPError(f"{self.status_code}", response=self)
 
 
-def test_workday_429_pauses_every_tenant():
+def test_workday_429_pauses_only_its_board():
     sent = []
 
     def send(url, **_):
@@ -73,8 +73,23 @@ def test_workday_429_pauses_every_tenant():
     with pytest.raises(requests.HTTPError):
         m._workday_request(send, "https://a.wd1.myworkdayjobs.com/x", [])
     with pytest.raises(requests.HTTPError):
-        m._workday_request(send, "https://b.wd3.myworkdayjobs.com/y", [])
+        m._workday_request(send, "https://a.wd1.myworkdayjobs.com/x", [])
     assert sent == ["https://a.wd1.myworkdayjobs.com/x"]
+
+
+def test_workday_429_leaves_other_boards_running():
+    sent = []
+
+    def send(url, **_):
+        sent.append(url)
+        return _Response(429 if "/cxs/a/" in url else 200)
+
+    with pytest.raises(requests.HTTPError):
+        m._workday_request(send, "https://x.wd3.myworkdayjobs.com/wday/cxs/a/Site/jobs", [])
+    with pytest.raises(requests.HTTPError):
+        m._workday_request(send, "https://x.wd3.myworkdayjobs.com/wday/cxs/a/Site/job/1", [])
+    assert m._workday_request(send, "https://x.wd3.myworkdayjobs.com/wday/cxs/b/Site/jobs", []).status_code == 200
+    assert len(sent) == 2
 
 
 def test_workday_403_stays_per_tenant():

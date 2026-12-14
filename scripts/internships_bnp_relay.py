@@ -65,10 +65,11 @@ def merge(previous, read, now):
     return {'updated': now.isoformat(), 'listings': dict(sorted(listings.items()))}
 
 
-def publish(document, token, request=github_request):
+def publish(document, token, request=github_request, contents=CONTENTS,
+            message='Relay BNP offers read on the owner PC [skip ci]'):
     for attempt in range(2):
         try:
-            current = request(CONTENTS + '?ref=main', token)
+            current = request(contents + '?ref=main', token)
         except RuntimeError as error:
             if getattr(error, 'status', None) != 404:
                 raise
@@ -80,12 +81,12 @@ def publish(document, token, request=github_request):
             except ValueError:
                 previous = {}
         body = merge(previous, document['read'], document['now'])
-        payload = {'message': 'Relay BNP offers read on the owner PC [skip ci]', 'branch': 'main',
+        payload = {'message': message, 'branch': 'main',
                    'content': base64.b64encode(json.dumps(body, ensure_ascii=False, indent=1).encode()).decode()}
         if current.get('sha'):
             payload['sha'] = current['sha']
         try:
-            request(CONTENTS, token, payload=payload, method='PUT')
+            request(contents, token, payload=payload, method='PUT')
             return body
         except RuntimeError as error:
             # 409: the site was redeployed meanwhile; read the new version once more.

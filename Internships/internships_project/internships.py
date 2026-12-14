@@ -2245,12 +2245,17 @@ def _bnp_relay_jobs(listing_url: str, now: datetime | None = None) -> list[Oppor
     browser on the owner's PC; scripts/internships_bnp_relay.py publishes what
     that browser read to the file named by INTERNSHIPS_BNP_RELAY.
     """
-    path = os.getenv("INTERNSHIPS_BNP_RELAY")
+    return _relay_jobs("INTERNSHIPS_BNP_RELAY", listing_url, now)
+
+
+def _relay_jobs(variable: str, key: str, now: datetime | None = None) -> list[Opportunity] | None:
+    """Offers a relay file (named by an environment variable) holds for one key, if recent enough."""
+    path = os.getenv(variable)
     if not path:
         return None
     try:
         data = json.loads(Path(path).read_text(encoding="utf-8"))
-        entry = data["listings"][listing_url]
+        entry = data["listings"][key]
         collected = datetime.fromisoformat(entry["collected_at"])
         rows = entry["jobs"]
     except (OSError, ValueError, KeyError, TypeError):
@@ -4267,29 +4272,34 @@ def _workday_publication_date(start_date: object = "", posted_on: object = "",
 
 _workday_requests = threading.BoundedSemaphore(2)
 _workday_pacer = _RequestPacer(0.5)
-# Workday throttles per client IP across every tenant: once one board answers
-# 403/429, querying the others only prolongs the block. Pause them all.
-WORKDAY_GLOBAL_PAUSE_SECONDS = 30 * 60
-_workday_global_pause: dict[str, object] = {"until": 0.0, "error": None}
-_workday_global_lock = threading.Lock()
+# Cloudflare throttles each Workday tenant separately: from GitHub runners one
+# board can answer 429 while the next one answers 200. Pause only the board that
+# throttled, so a single 429 does not empty every other Workday source.
+WORKDAY_BOARD_PAUSE_SECONDS = 30 * 60
+_workday_board_pauses: dict[str, tuple[float, requests.HTTPError]] = {}
+_workday_pause_lock = threading.Lock()
 
 
-def _workday_global_error() -> requests.HTTPError | None:
-    with _workday_global_lock:
-        if time.monotonic() < float(_workday_global_pause["until"]):
-            return _workday_global_pause["error"]  # type: ignore[return-value]
-    return None
+def _workday_board(url: str) -> str:
+    parts = urlparse(url)
+    tenant = re.match(r"/wday/cxs/([^/]+)", parts.path)
+    return f"{parts.netloc}/{tenant[1]}" if tenant else parts.netloc
 
 
-def _workday_pause_all(error: requests.HTTPError) -> None:
-    with _workday_global_lock:
-        _workday_global_pause["until"] = time.monotonic() + WORKDAY_GLOBAL_PAUSE_SECONDS
-        _workday_global_pause["error"] = error
+def _workday_board_error(url: str) -> requests.HTTPError | None:
+    with _workday_pause_lock:
+        until, error = _workday_board_pauses.get(_workday_board(url), (0.0, None))
+        return error if time.monotonic() < until else None
+
+
+def _workday_pause_board(url: str, error: requests.HTTPError) -> None:
+    with _workday_pause_lock:
+        _workday_board_pauses[_workday_board(url)] = (time.monotonic() + WORKDAY_BOARD_PAUSE_SECONDS, error)
 
 
 def _workday_request(send, url: str, pauses: list[requests.HTTPError], **kwargs):
     with _workday_requests:
-        shared = _workday_global_error()
+        shared = _workday_board_error(url)
         if shared is not None and not pauses:
             pauses.append(shared)
         if pauses:
@@ -4305,7 +4315,7 @@ def _workday_request(send, url: str, pauses: list[requests.HTTPError], **kwargs)
             except requests.HTTPError as exc:
                 pauses.append(exc)
                 if status == 429:
-                    _workday_pause_all(exc)
+                    _workday_pause_board(url, exc)
                 raise
         return response
 
@@ -4430,11 +4440,29 @@ def _rbc_posting_dates(info: dict, description: str) -> tuple[str, str]:
 
 
 def _workday_jobs(company: str, board: tuple[str, str, str], *, _client=None) -> list[Opportunity]:
+    """Read a Workday board, falling back on the owner PC's relay when the runner is throttled.
+
+    Cloudflare answers 429 to GitHub runners on many Workday tenants;
+    scripts/internships_workday_relay.py publishes what the owner's PC read to the
+    file named by INTERNSHIPS_WORKDAY_RELAY. A complete live read always wins.
+    """
+    relayed = _relay_jobs("INTERNSHIPS_WORKDAY_RELAY", company)
+    if relayed is None:
+        return _workday_live_jobs(company, board, _client=_client)
+    try:
+        return _workday_live_jobs(company, board, _client=_client)
+    except _PartialSourceError as exc:
+        return _merge_bnp_jobs(exc.jobs, relayed)
+    except Exception:
+        return relayed
+
+
+def _workday_live_jobs(company: str, board: tuple[str, str, str], *, _client=None) -> list[Opportunity]:
     verified_feed = company in {"TP ICAP", "Capital Group", "FactSet", "PIMCO", "Murex", "RBC Capital Markets", "S&P Global Market Intelligence", "LSEG", "Mizuho"}
     if company == "BBVA" and _client is None:
         # Reuse one connection: repeated parallel TLS connections to BBVA time out.
         with requests.Session() as session:
-            return _workday_jobs(company, board, _client=session)
+            return _workday_live_jobs(company, board, _client=session)
     client = _client or requests
     host, tenant, site = board
     base = f"https://{host}/wday/cxs/{tenant}/{site}"
