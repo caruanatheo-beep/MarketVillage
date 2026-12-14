@@ -83,7 +83,7 @@ WORKDAY = {
 }
 # Boards too large for one complete scan: read them through these keyword searches.
 WORKDAY_SEARCH_TERMS = {
-    "Wells Fargo": ("Internship", "Intern", "Summer", "Graduate"),
+    "Wells Fargo": ("Internship", "Summer", "Graduate"),  # "Intern" also matches International: over the 400-row cap.
 }
 # Seconds between catalogue pages for boards that throttle quick readers.
 WORKDAY_PAGE_PAUSE = {"Wells Fargo": 1.5}

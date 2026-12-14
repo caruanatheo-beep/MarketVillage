@@ -58,17 +58,17 @@ def test_reads_each_keyword_search_and_merges_duplicates(board):
     job, = collect()
     assert job.company == COMPANY and job.kind == "Stage"
     assert job.url == "https://wf.wd1.myworkdayjobs.com/en-US/WellsFargoJobs/job/New-York/Sales_R1"
-    assert [c["searchText"] for c in calls] == ["Internship", "Intern", "Summer", "Graduate"]
+    assert [c["searchText"] for c in calls] == ["Internship", "Summer", "Graduate"]
     assert all(c["appliedFacets"] == {} and c["offset"] == 0 for c in calls)
 
 
 def test_pauses_between_pages_of_a_throttling_board(board):
     rows = [row(f"R{i}", f"Unrelated role {i}") for i in range(20)]
-    calls, sleeps = board({"Intern": {0: {"total": 21, "jobPostings": rows},
-                                      20: {"total": 21, "jobPostings": [row("R99", TITLE)]}}})
+    calls, sleeps = board({"Internship": {0: {"total": 21, "jobPostings": rows},
+                                          20: {"total": 21, "jobPostings": [row("R99", TITLE)]}}})
     job, = collect()
     assert job.url.endswith("_R99")
-    assert [c["offset"] for c in calls if c["searchText"] == "Intern"] == [0, 20]
+    assert [c["offset"] for c in calls if c["searchText"] == "Internship"] == [0, 20]
     assert sleeps == [jobs.WORKDAY_PAGE_PAUSE[COMPANY]]
 
 
