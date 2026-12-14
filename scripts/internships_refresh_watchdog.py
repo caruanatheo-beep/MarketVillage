@@ -60,7 +60,7 @@ def github_credential():
     return values['password']
 
 
-def github_request(path, token, *, payload=None):
+def github_request(path, token, *, payload=None, method=None):
     # Fixed host and no redirects: the credential never reaches the public site.
     connection = http.client.HTTPSConnection('api.github.com',timeout=20)
     headers = {'Accept':'application/vnd.github+json','User-Agent':'MarketDesk-refresh-watchdog',
@@ -69,11 +69,13 @@ def github_request(path, token, *, payload=None):
     if data is not None:
         headers['Content-Type'] = 'application/json'
     try:
-        connection.request('GET' if payload is None else 'POST',path,body=data,headers=headers)
+        connection.request(method or ('GET' if payload is None else 'POST'),path,body=data,headers=headers)
         response = connection.getresponse()
         body = response.read()
         if not 200 <= response.status < 300:
-            raise RuntimeError(f'GitHub API failed (HTTP {response.status})')
+            error = RuntimeError(f'GitHub API failed (HTTP {response.status})')
+            error.status = response.status
+            raise error
         return json.loads(body) if body else {}
     finally:
         connection.close()

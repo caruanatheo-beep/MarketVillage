@@ -2226,11 +2226,46 @@ class _RequestPacer:
 _bnp_group_pacer = _RequestPacer(0.5)
 
 
+BNP_RELAY_MAX_AGE = timedelta(hours=30)
+
+
+def _bnp_relay_jobs(listing_url: str, now: datetime | None = None) -> list[Opportunity] | None:
+    """Offers the owner's PC read for this listing, if recent enough.
+
+    BNP answers 403 to datacenter browsers (GitHub runners) but serves a normal
+    browser on the owner's PC; scripts/internships_bnp_relay.py publishes what
+    that browser read to the file named by INTERNSHIPS_BNP_RELAY.
+    """
+    path = os.getenv("INTERNSHIPS_BNP_RELAY")
+    if not path:
+        return None
+    try:
+        data = json.loads(Path(path).read_text(encoding="utf-8"))
+        entry = data["listings"][listing_url]
+        collected = datetime.fromisoformat(entry["collected_at"])
+        rows = entry["jobs"]
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
+    if collected.tzinfo is None or not isinstance(rows, list):
+        return None
+    age = (now or datetime.now(timezone.utc)) - collected
+    if not timedelta(0) <= age <= BNP_RELAY_MAX_AGE:
+        return None
+    fields = set(Opportunity.__dataclass_fields__)
+    try:
+        return [Opportunity(**{key: value for key, value in row.items() if key in fields}) for row in rows]
+    except (TypeError, AttributeError):
+        return None
+
+
 def _bnp_group_jobs(company: str, listing_url: str) -> list[Opportunity]:
     """Read BNP's public listings without opening windows on the user's desktop."""
     if os.name == 'nt':
         from .background_desktop import collect_bnp
         return [Opportunity(**row) for row in collect_bnp(company, listing_url)]
+    relayed = _bnp_relay_jobs(listing_url)
+    if relayed is not None:
+        return relayed
     virtual_display = bool(os.getenv("GITHUB_ACTIONS") == "true" and os.getenv("DISPLAY"))
     return _bnp_group_jobs_browser(company, listing_url, headless=not virtual_display)
 
@@ -2359,7 +2394,8 @@ def _bnp_group_jobs_browser(company: str, listing_url: str, *, headless: bool = 
                         if job and company == "BNP Paribas Asset Management" and job.company == "BNP Paribas":
                             job = replace(job, company="BNP Paribas Asset Management")
                         if job:
-                            jobs.append(job)
+                            # Some BNP pages escape "&" twice ("LETTING&amp;SALES").
+                            jobs.append(replace(job, title=html.unescape(job.title)))
                     except (PlaywrightTimeoutError, ValueError, TypeError):
                         failed_urls.append(offer_url)
                 if listing_failures or failed_urls:

@@ -56,6 +56,8 @@ jobs:
       INTERNSHIPS_DATA_DIR: ${{ github.workspace }}/.collection-cache
       PYTHONUNBUFFERED: '1'
       INTERNSHIPS_SOURCE_CACHE_SECONDS: '3300'
+      # BNP refuses runner browsers; the owner's PC publishes what it read here.
+      INTERNSHIPS_BNP_RELAY: ${{ github.workspace }}/relay/bnp.json
       SOURCE_REQUEST_ENDPOINT: ${{ vars.SOURCE_REQUEST_ENDPOINT }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
