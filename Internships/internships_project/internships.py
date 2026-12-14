@@ -2263,11 +2263,29 @@ def _bnp_group_jobs(company: str, listing_url: str) -> list[Opportunity]:
     if os.name == 'nt':
         from .background_desktop import collect_bnp
         return [Opportunity(**row) for row in collect_bnp(company, listing_url)]
+    # The runner still reads BNP itself so offers keep coming while the owner's PC is off;
+    # a fresh relay from that PC fills in whatever BNP refused the runner.
     relayed = _bnp_relay_jobs(listing_url)
-    if relayed is not None:
-        return relayed
     virtual_display = bool(os.getenv("GITHUB_ACTIONS") == "true" and os.getenv("DISPLAY"))
-    return _bnp_group_jobs_browser(company, listing_url, headless=not virtual_display)
+    try:
+        browsed = _bnp_group_jobs_browser(company, listing_url, headless=not virtual_display)
+    except _PartialSourceError as exc:
+        if relayed is None:
+            raise
+        return _merge_bnp_jobs(exc.jobs, relayed)
+    except Exception:
+        if relayed is None:
+            raise
+        return relayed
+    return _merge_bnp_jobs(browsed, relayed or [])
+
+
+def _merge_bnp_jobs(first: list[Opportunity], second: list[Opportunity]) -> list[Opportunity]:
+    """Union by URL, keeping the first reading of an offer seen twice."""
+    merged = {job.url: job for job in first}
+    for job in second:
+        merged.setdefault(job.url, job)
+    return list(merged.values())
 
 
 def _bnp_graduate_jobs(_slug: str = "", _company: str = "") -> list[Opportunity]:

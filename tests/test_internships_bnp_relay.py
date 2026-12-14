@@ -109,3 +109,46 @@ def test_first_publish_creates_the_file():
         return {}
 
     assert LISTING in relay.publish({"read": {LISTING: []}, "now": NOW}, "token", request=request)["listings"]
+
+
+def _runner(monkeypatch, relayed, browser):
+    monkeypatch.setattr(jobs.os, "name", "posix")
+    monkeypatch.setattr(jobs, "_bnp_relay_jobs", lambda _url: relayed)
+    monkeypatch.setattr(jobs, "_bnp_group_jobs_browser", browser)
+
+
+def _other(title="Summer Analyst"):
+    return jobs.replace(_job(title), url="https://group.bnpparibas/emploi-carriere/offre-emploi/2")
+
+
+def test_runner_still_reads_bnp_itself_and_adds_relay_offers(monkeypatch):
+    _runner(monkeypatch, [_job("Relayed copy"), _other()], lambda *_a, **_k: [_job()])
+    found = jobs._bnp_group_jobs("BNP Paribas", LISTING)
+    assert [job.title for job in found] == ["Global Markets Intern", "Summer Analyst"]
+
+
+def test_runner_reading_alone_works_when_owner_pc_is_off(monkeypatch):
+    _runner(monkeypatch, None, lambda *_a, **_k: [_job()])
+    assert [job.title for job in jobs._bnp_group_jobs("BNP Paribas", LISTING)] == ["Global Markets Intern"]
+
+
+def test_refused_runner_falls_back_on_relay_or_reports_failure(monkeypatch):
+    def refused(*_a, **_k):
+        raise ValueError("HTTP 403")
+
+    _runner(monkeypatch, [_other()], refused)
+    assert [job.title for job in jobs._bnp_group_jobs("BNP Paribas", LISTING)] == ["Summer Analyst"]
+    _runner(monkeypatch, None, refused)
+    with pytest.raises(ValueError):
+        jobs._bnp_group_jobs("BNP Paribas", LISTING)
+
+
+def test_partial_runner_reading_is_completed_by_relay(monkeypatch):
+    def partial(*_a, **_k):
+        raise jobs._PartialSourceError([_job()], ["https://group.bnpparibas/x"])
+
+    _runner(monkeypatch, [_other()], partial)
+    assert len(jobs._bnp_group_jobs("BNP Paribas", LISTING)) == 2
+    _runner(monkeypatch, None, partial)
+    with pytest.raises(jobs._PartialSourceError):
+        jobs._bnp_group_jobs("BNP Paribas", LISTING)
