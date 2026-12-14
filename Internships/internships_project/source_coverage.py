@@ -51,6 +51,7 @@ SOURCE_COVERAGE: dict[str, SourceCoverage] = {
     "CIBC Capital Markets": SourceCoverage("connected", "https://cibc.wd3.myworkdayjobs.com/campus", "Public Workday CXS board; detail pages provide the job posting when available"),
     "TD Securities": SourceCoverage("connected", "https://td.wd3.myworkdayjobs.com/TD_Bank_Careers", "Public Workday CXS board; detail pages provide the job posting when available"),
     "OCBC Global Markets": SourceCoverage("connected", "https://ocbc.wd102.myworkdayjobs.com/External", "Public Workday CXS board; detail pages provide the job posting when available"),
+    "Wells Fargo": SourceCoverage("connected", "https://wf.wd1.myworkdayjobs.com/WellsFargoJobs", "Public Workday CXS board read through paced internship, summer and graduate searches"),
     "BBVA": SourceCoverage("connected", "https://bbva.wd3.myworkdayjobs.com/en-US/BBVA", "Public Workday board with existing market-role and early-career filters"),
     "ING": SourceCoverage("connected", "https://ing.wd3.myworkdayjobs.com/en-US/ICSGBLCOR", "Public Workday board with existing market-role and early-career filters"),
     "UBS": SourceCoverage("connected", "https://jobs.ubs.com/TGnewUI/Search/Home/Home?partnerid=25008&siteid=5131", "Public early-career board rendered headlessly; ordinary search and Next pagination, without login"),

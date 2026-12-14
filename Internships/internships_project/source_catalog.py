@@ -100,6 +100,7 @@ SOURCE_ADDED_ON = {
     'Citi': '2026-11-14',
     'NatWest Markets': '2026-11-14',
     'Pictet Asset Management': '2026-11-14',
+    'Wells Fargo': '2026-12-14',
 }
 
 

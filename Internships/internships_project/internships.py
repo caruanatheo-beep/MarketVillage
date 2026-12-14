@@ -79,7 +79,14 @@ WORKDAY = {
     "CIBC Capital Markets": ("cibc.wd3.myworkdayjobs.com", "cibc", "campus"),
     "TD Securities": ("td.wd3.myworkdayjobs.com", "td", "TD_Bank_Careers"),
     "OCBC Global Markets": ("ocbc.wd102.myworkdayjobs.com", "ocbc", "External"),
+    "Wells Fargo": ("wf.wd1.myworkdayjobs.com", "wf", "WellsFargoJobs"),
 }
+# Boards too large for one complete scan: read them through these keyword searches.
+WORKDAY_SEARCH_TERMS = {
+    "Wells Fargo": ("Internship", "Intern", "Summer", "Graduate"),
+}
+# Seconds between catalogue pages for boards that throttle quick readers.
+WORKDAY_PAGE_PAUSE = {"Wells Fargo": 1.5}
 CAREER_PORTALS = {
     "Morgan Stanley": "https://www.morganstanley.com/careers/career-opportunities-search",
     "Morgan Stanley Campus": "https://morganstanley.tal.net/vx/lang-en-GB/mobile-0/brand-2/candidate/jobboard/vacancy/1/adv/",
@@ -111,6 +118,7 @@ CAREER_PORTALS = {
     "CIBC Capital Markets": "https://cibc.wd3.myworkdayjobs.com/en-US/campus",
     "TD Securities": "https://td.wd3.myworkdayjobs.com/en-US/TD_Bank_Careers",
     "OCBC Global Markets": "https://ocbc.wd102.myworkdayjobs.com/en-US/External",
+    "Wells Fargo": "https://wf.wd1.myworkdayjobs.com/en-US/WellsFargoJobs",
     "Bpifrance": "https://talents.bpifrance.fr/metier/finances/finances-direction-financiere-et-activites-de-marche/",
     "Banque Transatlantique": "https://www.banquetransatlantique.com/fr/nos_offres.html",
     "CCF": "https://www.groupeccf.fr/espace-candidats",
@@ -474,6 +482,7 @@ COMPANY_ICON_HOSTS = {
     "jpmorgan": "www.jpmorgan.com",
     "labanquepostale": "www.labanquepostale.com",
     "ocbcglobalmarkets": "www.ocbc.com",
+    "wellsfargo": "www.wellsfargo.com",
     "oddobhf": "www.oddo-bhf.com",
     "quberesearchtechnologies": "www.qube-rt.com",
     "schroders": "www.schroders.com",
@@ -4464,7 +4473,8 @@ def _workday_jobs(company: str, board: tuple[str, str, str], *, _client=None) ->
     internship_facets = {}
     # One complete scan avoids overlapping keyword searches and their 400-row cap.
     # Title/contract/market filters are applied below, not weakened on the server.
-    searches = [({}, "")]
+    searches = [({}, "", term) for term in WORKDAY_SEARCH_TERMS.get(company, ("",))]
+    page_pause = WORKDAY_PAGE_PAUSE.get(company, 0)
     catalogue = None
     if company == "Citi":
         # Citi caps the unfiltered catalogue at 2,000 despite having more jobs.
@@ -4475,7 +4485,7 @@ def _workday_jobs(company: str, board: tuple[str, str, str], *, _client=None) ->
                          if facet.get("facetParameter") == "jobFamilyGroup"), [])
         if not families or any(not value.get("id") for value in families):
             raise ValueError("Catégories Citi indisponibles")
-        searches = [({"jobFamilyGroup": [value["id"]]}, "") for value in families]
+        searches = [({"jobFamilyGroup": [value["id"]]}, "", "") for value in families]
     if company == "BBVA":
         catalogue = listing("", 0, {})
         for facet in catalogue.get("facets", []):
@@ -4487,17 +4497,20 @@ def _workday_jobs(company: str, board: tuple[str, str, str], *, _client=None) ->
         if not internship_facets:
             raise ValueError("Filtre de stages BBVA indisponible")
         # Also find internships without a contract word in the job title.
-        searches = [(internship_facets, "Internship"), ({}, "")]
+        searches = [(internship_facets, "Internship", ""), ({}, "", "")]
 
-    def search(query: tuple[dict, str]) -> tuple[list[tuple[str, Opportunity]], Exception | None]:
-        facets, contract = query
+    def search(query: tuple[dict, str, str]) -> tuple[list[tuple[str, Opportunity]], Exception | None]:
+        facets, contract, term = query
         found: list[tuple[str, Opportunity]] = []
         seen_pages: set[tuple[str, ...]] = set()
         total = 0
         invalid_row = False
         for offset in range(0, 5000, 20):
             try:
-                payload = catalogue if catalogue is not None and not facets and offset == 0 else listing("", offset, facets)
+                if page_pause and offset:
+                    time.sleep(page_pause)
+                payload = (catalogue if catalogue is not None and not facets and not term and offset == 0
+                           else listing(term, offset, facets))
             except (requests.RequestException, ValueError) as exc:
                 return found, exc
             rows = payload.get("jobPostings") or []
@@ -4538,6 +4551,9 @@ def _workday_jobs(company: str, board: tuple[str, str, str], *, _client=None) ->
                 break
         else:
             return found, ValueError("Pagination Workday incomplète")
+        if term and total > 400:
+            # Workday stops keyword results at 400 rows: say so instead of losing the rest.
+            return found, ValueError(f"Recherche Workday « {term} » plafonnée : collecte incomplète")
         return found, ValueError("Annonce Workday incomplète") if invalid_row else None
 
     candidates: dict[str, Opportunity] = {}

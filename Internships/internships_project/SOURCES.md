@@ -323,3 +323,16 @@ manuelle reste possible si un nouveau flux public apparaît.
 | TSAF OTC | Site du groupe et contacts, sans flux public distinct identifié | https://www.tsaf-paris.com/ |
 | Aurel BGC | HTTP 403 sur les pages officielles Aurel/BGC ; ancien domaine de recrutement inaccessible ; aucun contournement tenté | https://www.aurel-bgc.com/ |
 | Citadel Securities | Stages pertinents visibles publiquement, mais lecture automatisée refusée par HTTP 403 et aucun flux public réutilisable vérifié | https://www.citadelsecurities.com/careers/open-opportunities/ |
+
+## Wells Fargo — 14 décembre 2026
+
+| Employer | Platform | Coverage and verification |
+| --- | --- | --- |
+| Wells Fargo | Workday CXS | Public board `wf.wd1` / `WellsFargoJobs`; 2028 Summer Internship programmes verified on the official board. |
+
+The board holds several thousand roles and throttles quick readers (HTTP 429).
+The collector reads it through four searches (Internship, Intern, Summer,
+Graduate) with 1.5 s between pages, then applies the usual market-role,
+contract and hub filters. Workday stops a keyword search at 400 rows; a search
+past that limit is reported as partial instead of silently cut. Official logo:
+`www.wellsfargo.com.png` (Wells Fargo site icon, 96 px).
