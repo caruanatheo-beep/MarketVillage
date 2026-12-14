@@ -226,8 +226,28 @@ _MARKET_ROLE = re.compile(
     r"fund manag(?:er|ement)|commercial.{0,20}clients institutionnels|"
     r"securities (?:lending|financ(?:e|ing))|prets?.?emprunts? (?:de )?titres|"
     r"market research|recherche de marche|execution|negociation|buy.side|"
-    r"treasury sales|liquidity sales|stir|repo|repurchase|fx swaps?)\b", re.IGNORECASE,
+    r"treasury sales|liquidity sales|stir|repo|repurchase|fx swaps?|"
+    # Desk and buy-side wordings that the terms above miss.
+    r"prime (?:brokerage|services|finance)|brokerage|hedge fund services|"
+    r"gestion d.actifs|asset managers?|investment management|multi.?asset\w*|"
+    r"analystes? (?:des? )?marches?|economistes? (?:des? )?marches?|economists?|economics|"
+    r"gerant\w* (?:actions?|taux|obligataire\w*|credit|multi.?actifs?|diversifie\w*)|"
+    r"analystes? financiers? actions|ingenierie financiere|"
+    r"credit (?:research|strateg\w*|flow|sales)|macro (?:strateg\w*|research)|"
+    r"mercados?|tesoreria|renta (?:fija|variable)|derivados)\b", re.IGNORECASE,
 )
+# A bank's "Corporate & Investment Banking" division label must not veto a desk role.
+_IB_DIVISION = re.compile(
+    r"\b(?:corporate (?:&|and) )?investment banking(?: (?:division|department|division\w*))?\b", re.I)
+_IB_DESK_SIGNAL = re.compile(
+    r"\b(?:global markets|markets|sales|trading|trader|derivat\w*|structur\w*|"
+    r"fixed income|equities|rates|fx|credit flow)\b", re.I)
+
+
+def _non_market_role(normalized: str) -> bool:
+    if _IB_DESK_SIGNAL.search(normalized):
+        normalized = _IB_DIVISION.sub(" ", normalized)
+    return bool(_NON_MARKET_ROLE.search(normalized))
 _NON_MARKET_ROLE = re.compile(
     r"\b(?:private equity|capital investissement|venture capital|growth equity|"
     r"leveraged finance|project finance|financement de projet|investment banking|"
@@ -925,7 +945,7 @@ def _market_relevant(title: str, company: str = "") -> bool:
         r"\b(?:sales|trading|trader|structur\w*|pricing)\b", normalized
     ):
         return False
-    if _MARKET_ROLE.search(normalized) and not _NON_MARKET_ROLE.search(normalized):
+    if _MARKET_ROLE.search(normalized) and not _non_market_role(normalized):
         return True
     if company == "Comgest" and re.search(
         r"financial analyst\s*[-–]?\s*talent program|assistant\W+.{0,20}risk manager", normalized
@@ -946,7 +966,7 @@ def _market_candidate(title: str) -> bool:
     normalized = unicodedata.normalize("NFKD", title.casefold())
     normalized = "".join(c for c in normalized if not unicodedata.combining(c))
     return _market_relevant(title) or bool(_MACRO_RESEARCH.search(normalized)) or (_junior_analyst(title)
-        and not _NON_MARKET_ROLE.search(normalized) and not _CORPORATE_ROLE.search(normalized))
+        and not _non_market_role(normalized) and not _CORPORATE_ROLE.search(normalized))
 
 
 def _experienced_junior(context: str) -> bool:
@@ -975,7 +995,7 @@ def _market_relevant_with_context(title: str, context: str = "") -> bool:
     normalized = "".join(char for char in normalized if not unicodedata.combining(char))
     normalized_title = unicodedata.normalize("NFKD", title.casefold())
     normalized_title = "".join(char for char in normalized_title if not unicodedata.combining(char))
-    if _NON_MARKET_ROLE.search(normalized_title):
+    if _non_market_role(normalized_title):
         return False
     if _CORPORATE_ROLE.search(normalized_title) and not _MARKET_DESK.search(normalized_title):
         return False
@@ -1064,7 +1084,9 @@ def _kind(title: str, employment: str = "") -> str | None:
     text = f"{title} {employment}".casefold()
     if re.search(r"\b(?:apprenticeship|alternance)\b", text):
         return None
-    summer = bool(re.search(r"\bsummer (?:analyst|associate)\b", title, re.I))
+    summer = bool(re.search(r"\bsummer (?:analyst|associate)\b", title, re.I) or (
+        re.search(r"\bsummer\b", title, re.I)
+        and re.search(r"\b(?:20\d{2}|\d{1,2}\s*(?:-\s*\d{1,2}\s*)?months?)\b", title, re.I)))
     junior = _junior_analyst(title) and not re.search(r"\b(?:intern(?:ship)?s?|stages?|stagiaires?|trainee|off[ -]cycle)\b", text, re.I)
     graduate = bool(re.search(
         r"\b(?:graduates?|new grads?|new analyst|analyst program(?:me)?|"
@@ -1080,6 +1102,12 @@ def _kind(title: str, employment: str = "") -> str | None:
         return "Graduate"
     if re.search(r"\b(?:intern(?:ship)?s?|stages?|stagiaires?|trainee|seasonal employee|"
                  r"off[ -]cycle|summer analyst|summer associate)\b", text):
+        return "Stage"
+    # Local-language and UK/North-American wordings for the same internship programmes.
+    if re.search(r"\b(?:praktik(?:um|a|ant\w*)|werkstudent\w*|becari[oa]s?|pr[aá]cticas|stagista|"
+                 r"tirocin\w*|meewerkstage|afstudeerstage|"
+                 r"(?:industrial|work|sandwich|summer|year[ -]long|12[ -]month) placements?|"
+                 r"placement (?:year|students?)|year in industry)\b", text):
         return "Stage"
     return None
 
@@ -4174,12 +4202,33 @@ def _workday_publication_date(start_date: object = "", posted_on: object = "",
     return (today - timedelta(days=int(match.group(1)))).isoformat() if match else ""
 
 
-_workday_requests = threading.BoundedSemaphore(4)
-_workday_pacer = _RequestPacer(0.25)
+_workday_requests = threading.BoundedSemaphore(2)
+_workday_pacer = _RequestPacer(0.5)
+# Workday throttles per client IP across every tenant: once one board answers
+# 403/429, querying the others only prolongs the block. Pause them all.
+WORKDAY_GLOBAL_PAUSE_SECONDS = 30 * 60
+_workday_global_pause: dict[str, object] = {"until": 0.0, "error": None}
+_workday_global_lock = threading.Lock()
+
+
+def _workday_global_error() -> requests.HTTPError | None:
+    with _workday_global_lock:
+        if time.monotonic() < float(_workday_global_pause["until"]):
+            return _workday_global_pause["error"]  # type: ignore[return-value]
+    return None
+
+
+def _workday_pause_all(error: requests.HTTPError) -> None:
+    with _workday_global_lock:
+        _workday_global_pause["until"] = time.monotonic() + WORKDAY_GLOBAL_PAUSE_SECONDS
+        _workday_global_pause["error"] = error
 
 
 def _workday_request(send, url: str, pauses: list[requests.HTTPError], **kwargs):
     with _workday_requests:
+        shared = _workday_global_error()
+        if shared is not None and not pauses:
+            pauses.append(shared)
         if pauses:
             raise pauses[0]
         _workday_pacer.wait()
@@ -4192,6 +4241,8 @@ def _workday_request(send, url: str, pauses: list[requests.HTTPError], **kwargs)
                 response.raise_for_status()
             except requests.HTTPError as exc:
                 pauses.append(exc)
+                if status == 429:
+                    _workday_pause_all(exc)
                 raise
         return response
 

@@ -39,6 +39,24 @@ def record_source_failures(checks: dict, now: datetime, path: Path) -> list[str]
     return sorted(name for name, since in failing.items() if now - since >= timedelta(days=1))
 
 
+def record_source_flapping(checks: dict, path: Path, *, window: int = 6, threshold: int = 3) -> list[str]:
+    """Return sources that failed in at least `threshold` of the last `window` runs.
+
+    A source that recovers now and then never stays down for a day, so the
+    24-hour alert above misses it.
+    """
+    try:
+        previous = json.loads(path.read_text(encoding="utf-8"))
+        previous = {str(name): [bool(failed) for failed in runs] for name, runs in previous.items()}
+    except (OSError, ValueError, TypeError, AttributeError):
+        previous = {}
+    history = {name: (previous.get(name, []) + [check.get("status") in {"error", "stale"}])[-window:]
+               for name, check in checks.items()}
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(history, sort_keys=True), encoding="utf-8")
+    return sorted(name for name, runs in history.items() if sum(runs) >= threshold)
+
+
 def build_site(output: Path, *, collect: bool = False, force: bool = False) -> int:
     if output.exists() and any(output.iterdir()):
         raise ValueError("Build directory must be empty; existing files are never published implicitly")
@@ -99,7 +117,10 @@ def build_site(output: Path, *, collect: bool = False, force: bool = False) -> i
             "family": job.family, "logo": company_logo(job.company),
             "categories": [category for category in categories if jobs.matching_opportunities([job], category)],
         })
-    checks = jobs.source_checks()
+    # Checks of connectors removed from the collection stay in the cache; they
+    # must not keep raising alerts or counting as unavailable sources.
+    active = {task[0] for task in jobs._opportunity_source_tasks()}
+    checks = {name: check for name, check in jobs.source_checks().items() if name in active}
     partial = {name for name, check in checks.items() if check.get('status') == 'stale'
                and (check.get('cache_status') == 'partial' or
                     str(check.get('error') or '').startswith('collecte incomplète'))}
@@ -114,9 +135,14 @@ def build_site(output: Path, *, collect: bool = False, force: bool = False) -> i
                                          jobs.CACHE_PATH.parent / "source_failures.json")
         for name in lasting:
             print(f"::warning::{name}: no successful collection for over 24 hours; stop or repair it", flush=True)
+        flapping = [name for name in record_source_flapping(
+            checks, jobs.CACHE_PATH.parent / "source_failure_runs.json") if name not in lasting]
+        for name in flapping:
+            print(f"::warning::{name}: failed in most recent collections; check it", flush=True)
         if os.getenv("GITHUB_OUTPUT"):
             with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as github_output:
                 github_output.write("failing_sources=" + json.dumps(lasting, ensure_ascii=True) + "\n")
+                github_output.write("flapping_sources=" + json.dumps(flapping, ensure_ascii=True) + "\n")
     payload = json.dumps({"updated": updated.isoformat(), "generated": datetime.now(timezone.utc).isoformat(),
                           "sources": {"checked": len(checks),
                                       "unavailable": sum(c.get("status") == "error" for c in checks.values()),
